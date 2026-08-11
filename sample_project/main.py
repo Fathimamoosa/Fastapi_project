@@ -1,8 +1,9 @@
 from datetime import date
-from fastapi import FastAPI,Depends, HTTPException
+from fastapi import FastAPI,Depends, HTTPException, Request
 from sqlalchemy import extract, func
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
+from fastapi.response import JSONResponse
 
 from database import Base, engine, SessionLocal
 import models as models
@@ -10,6 +11,18 @@ import schemas as schemas
 
 Base.metadata.create_all(bind=engine)
 app=FastAPI(title="expense listing")
+
+@app.expection_handler(Exception)
+async def global_exception_handler(
+    request: Request,
+    exc:   Exception
+):
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail" : "internal server error"
+        }
+    )
 
 def get_db():
     db= SessionLocal()
@@ -24,7 +37,7 @@ def home():
         "message": "Im ready to display"
     }
 
-@app.post("/expense")
+@app.post("/expense/", status_code=201)
 def create_expense(
     expense:schemas.ExpenseCreate,
     db: Session=Depends(get_db)
@@ -46,11 +59,19 @@ def create_expense(
             status_code =500,
             detail="details error"
         )
+        
 
 @app.get("/expenses", response_model=list[schemas.ExpenseResponse])
 def get_expenses(db: Session= Depends(get_db)):
-    expenses = db.query(models.Expense).all()
-    return expenses
+    try:
+        expenses = db.query(models.Expense).all()
+        return expenses
+    except Exception:
+        raise HTTPException(
+            status_code = 500,
+            detail="Failed to retreive the expenses"
+        )
+
 
 @app.get("/expenses/category/{category}")
 def category_filter(category: str, db: Session= Depends(get_db)):
@@ -64,12 +85,23 @@ def month_filter(
     month: int,
     db: Session= Depends(get_db)
 ): 
-    expenses = db.query(models.Expense).filter(
-        extract("year", models.Expense.expense_date) == year,
-        extract("month", models.Expense.expense_date) == month
-    ).all()
-
-    return expenses
+    if month < 1 or month > 12:
+        raise HTTPException(
+            status_code = 400,
+            detail="Month must be between 1 to 12"
+        )
+    try:
+        expenses = (db.query(models.Expense).filter(
+            extract("year", models.Expense.expense_date) == year,
+            extract("month", models.Expense.expense_date) == month
+        ).all()
+        )
+        return expenses
+    except Exception:
+        raise HTTPException(
+            status_code= 500,
+            detail="failed to receive expense"
+        )
 
 @app.get("/totals")
 def totals(db: Session= Depends(get_db)):
@@ -96,6 +128,7 @@ def totals(db: Session= Depends(get_db)):
         "remining_amount": remining
 
     }
+    
 
 
 
